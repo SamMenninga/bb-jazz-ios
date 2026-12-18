@@ -33,70 +33,77 @@ enum YouTubeMusic {
         }.resume()
     }
 
-    /// Fetches the audio stream for a video ID and streams it.
-    static func streamAudio(videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
-        // Fetch the player response to get stream URLs.
-        let body = try! JSONSerialization.data(withJSONObject: [
-            "context": [
-                "client": [
-                    "clientName": "WEB",
-                    "clientVersion": "2.20240000.00.00"
-                ]
-            ],
-            "videoId": videoId
-        ])
+    /// Player-API client variants to try, in order. Mobile clients are tried first because they
+    /// are far less likely to return signature-ciphered (undecryptable without a JS engine) URLs
+    /// than the WEB client.
+    private static let clients: [(name: String, version: String, userAgent: String)] = [
+        ("IOS", "19.45.4", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"),
+        ("ANDROID", "19.44.38", "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip"),
+        ("WEB", "2.20240000.00.00", "Mozilla/5.0"),
+    ]
 
-        guard let url = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false") else {
-            done("bad request")
+    /// Fetches the audio stream for a video ID and streams it, trying each client in turn
+    /// until one yields a directly-fetchable (non-ciphered) audio-only format.
+    static func streamAudio(videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
+        tryClient(0, videoId: videoId, sendChunk: sendChunk, done: done)
+    }
+
+    private static func tryClient(_ index: Int, videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
+        guard index < clients.count else {
+            done("no playable audio format found (tried \(clients.count) clients)")
             return
         }
+        let client = clients[index]
+        let next = { tryClient(index + 1, videoId: videoId, sendChunk: sendChunk, done: done) }
 
+        let body = try! JSONSerialization.data(withJSONObject: [
+            "context": ["client": ["clientName": client.name, "clientVersion": client.version]],
+            "videoId": videoId,
+        ])
+        guard let url = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false") else {
+            next(); return
+        }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
-        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard error == nil, status == 200, let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                next(); return
+            }
+            let playability = (json["playabilityStatus"] as? [String: Any])?["status"] as? String
+            guard playability == nil || playability == "OK" else { next(); return }
+            guard let streamingData = json["streamingData"] as? [String: Any] else { next(); return }
 
-            guard error == nil, status == 200, let data else {
-                done(error?.localizedDescription ?? "HTTP \(status)")
-                return
+            // Audio-only streams live in adaptiveFormats; "formats" (muxed) rarely has them.
+            // Only keep entries with a plain url: a signatureCipher-only entry can't be used
+            // without a JS player engine to decrypt it.
+            let adaptive = streamingData["adaptiveFormats"] as? [[String: Any]] ?? []
+            let muxed = streamingData["formats"] as? [[String: Any]] ?? []
+            let best = (adaptive + muxed)
+                .filter { ($0["mimeType"] as? String)?.contains("audio") ?? false }
+                .filter { $0["url"] is String }
+                .max { ((($0["bitrate"] as? Int) ?? 0)) < (($1["bitrate"] as? Int) ?? 0) }
+
+            guard let best, let urlStr = best["url"] as? String, let streamUrl = URL(string: urlStr) else {
+                next(); return
             }
 
-            // Extract audio stream URL from the response.
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let streamingData = json["streamingData"] as? [String: Any],
-                  let formats = streamingData["formats"] as? [[String: Any]] else {
-                done("no stream found")
-                return
-            }
-
-            // Find an audio-only format (usually m4a).
-            guard let format = formats.first(where: { f in
-                (f["mimeType"] as? String)?.contains("audio") ?? false
-            }),
-            let urlStr = format["url"] as? String,
-            let streamUrl = URL(string: urlStr) else {
-                done("no audio format")
-                return
-            }
-
-            // Stream the audio file in chunks.
-            let session = URLSession(configuration: .default)
-            var request = URLRequest(url: streamUrl, timeoutInterval: 300)
-            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-
-            session.dataTask(with: request) { data, response, error in
+            var streamRequest = URLRequest(url: streamUrl, timeoutInterval: 300)
+            streamRequest.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+            URLSession(configuration: .default).dataTask(with: streamRequest) { data, response, error in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if let error {
                     done(error.localizedDescription)
-                } else if let data {
+                } else if status == 200, let data {
                     sendChunk(data)
                     done(nil)
                 } else {
-                    done("stream empty")
+                    next()
                 }
             }.resume()
         }.resume()
