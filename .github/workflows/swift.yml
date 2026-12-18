@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    working-directory: bb-jazz-ios
+
 jobs:
   build:
     runs-on: macos-26
@@ -41,12 +45,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BbJazz
-          path: BbJazz.ipa
+          path: bb-jazz-ios/BbJazz.ipa
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: build-log
-          path: build.log
+          path: bb-jazz-ios/build.log
           if-no-files-found: ignore
