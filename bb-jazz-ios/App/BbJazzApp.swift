@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 // Bump this with every code change so the phone's own screen proves a reload actually took.
-let appBuildVersion = "4"
+let appBuildVersion = "5"
 
 // B♭ for iPhone: the YouTube Music source for the B♭ board.
 // The board's website asks this phone (over the hotspot) for YouTube Music search and up-next
@@ -49,6 +49,28 @@ enum YouTubeMusic {
     /// until one yields a directly-fetchable (non-ciphered) audio-only format.
     static func streamAudio(videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
         tryClient(0, videoId: videoId, sendChunk: sendChunk, done: done)
+    }
+
+    /// Fetches audio from the PC's yt-dlp relay (tunneled with ngrok) and streams it back.
+    /// This is the real path now: YouTube no longer exposes a plain audio URL to any
+    /// client (see streamAudio above), so the PC runs yt-dlp itself.
+    static func relayFromBackend(_ backend: String, videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
+        guard let url = URL(string: "\(backend)/stream?id=\(videoId)") else {
+            done("bad backend url"); return
+        }
+        var request = URLRequest(url: url, timeoutInterval: 120)
+        request.setValue("true", forHTTPHeaderField: "ngrok-skip-browser-warning")
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if let error {
+                done(error.localizedDescription)
+            } else if status == 200, let data {
+                sendChunk(data)
+                done(nil)
+            } else {
+                done("backend HTTP \(status)")
+            }
+        }.resume()
     }
 
     private static func tryClient(_ index: Int, videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
@@ -200,13 +222,15 @@ final class PhoneServer {
         }
         if request.method == "GET", request.path.hasPrefix("/api/ytm/stream") {
             stats.requests += 1
-            let videoId = URLComponents(string: "/?\(request.query)")?.queryItems?.first(where: { $0.name == "id" })?.value ?? ""
+            let items = URLComponents(string: "/?\(request.query)")?.queryItems ?? []
+            let videoId = items.first(where: { $0.name == "id" })?.value ?? ""
+            let backend = items.first(where: { $0.name == "backend" })?.value ?? ""
             guard !videoId.isEmpty else {
                 send(connection, status: "400 Bad Request", body: Data("{\"error\":\"missing id\"}".utf8))
                 return
             }
-            self.note("streaming: \(videoId)")
-            streamAudio(connection: connection, videoId: videoId)
+            self.note(backend.isEmpty ? "streaming: \(videoId)" : "relaying via PC: \(videoId)")
+            streamAudio(connection: connection, videoId: videoId, backend: backend)
             return
         }
         guard request.method == "POST", request.path.hasPrefix("/ytm/") else {
@@ -230,43 +254,48 @@ final class PhoneServer {
         }
     }
 
-    private func streamAudio(connection: NWConnection, videoId: String) {
+    private func streamAudio(connection: NWConnection, videoId: String, backend: String) {
         var sent = false
-        YouTubeMusic.streamAudio(videoId: videoId,
-            sendChunk: { [weak self] chunk in
-                guard let self else { return }
-                self.queue.async {
-                    if !sent {
-                        sent = true
-                        let head = "HTTP/1.1 200 OK\r\n" +
-                            "Content-Type: audio/mpeg\r\n" +
-                            "Cache-Control: no-store\r\n" +
-                            "Connection: close\r\n\r\n"
-                        self.stats.sent += head.utf8.count
-                        connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-                    }
-                    self.stats.sent += chunk.count
-                    connection.send(content: chunk, completion: .contentProcessed { _ in })
+        let contentType = backend.isEmpty ? "audio/mpeg" : "audio/mp4"
+        let onChunk: @Sendable (Data) -> Void = { [weak self] chunk in
+            guard let self else { return }
+            self.queue.async {
+                if !sent {
+                    sent = true
+                    let head = "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: \(contentType)\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Connection: close\r\n\r\n"
+                    self.stats.sent += head.utf8.count
+                    connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
                 }
-            },
-            done: { [weak self] error in
-                guard let self else { return }
-                self.queue.async {
-                    if !sent {
-                        let head = "HTTP/1.1 503 Service Unavailable\r\n" +
-                            "Content-Type: application/json\r\n" +
-                            "Content-Length: 32\r\n" +
-                            "Connection: close\r\n\r\n"
-                        let body = Data("{\"error\":\"audio not available\"}".utf8)
-                        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
-                    } else {
-                        connection.cancel()
-                    }
-                    if let error {
-                        self.note("stream error: \(error)")
-                    }
+                self.stats.sent += chunk.count
+                connection.send(content: chunk, completion: .contentProcessed { _ in })
+            }
+        }
+        let onDone: @Sendable (String?) -> Void = { [weak self] error in
+            guard let self else { return }
+            self.queue.async {
+                if !sent {
+                    let head = "HTTP/1.1 503 Service Unavailable\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        "Content-Length: 32\r\n" +
+                        "Connection: close\r\n\r\n"
+                    let body = Data("{\"error\":\"audio not available\"}".utf8)
+                    connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+                } else {
+                    connection.cancel()
                 }
-            })
+                if let error {
+                    self.note("stream error: \(error)")
+                }
+            }
+        }
+        if backend.isEmpty {
+            YouTubeMusic.streamAudio(videoId: videoId, sendChunk: onChunk, done: onDone)
+        } else {
+            YouTubeMusic.relayFromBackend(backend, videoId: videoId, sendChunk: onChunk, done: onDone)
+        }
     }
 
     private func send(_ connection: NWConnection, status: String, body: Data) {
