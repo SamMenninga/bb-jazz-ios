@@ -1,18 +1,14 @@
-import AVFoundation
 import Network
 import SwiftUI
 import WebKit
 
-// B♭ for iPhone: a YouTube Music jazz player, and the YouTube Music source for the B♭ board.
-// The player is Web/index.html, shown full screen in a web view; songs play through YouTube's
-// own embedded player (audio tracks only: the album cover shows, never a video).
-// The app adds what a web page can't do by itself:
-//   - "net": fetches YouTube Music search / up-next results for its own page
-//   - a small server on port 8080: the board's website (on the Chromebook, PC...) reaches this
-//     phone through the hotspot and asks it for the same search / up-next results
-//   - keeps the screen awake while the app is open, so the board keeps its connection to it
+// B♭ for iPhone: the YouTube Music source for the B♭ board.
+// The board's website asks this phone (over the hotspot) for YouTube Music search and up-next
+// results on port 8080; the app fetches them and sends them back. The screen (Web/index.html)
+// only shows whether the server is up and how much data it has moved.
+// The screen stays awake while the app is open, because iOS pauses apps in the background.
 
-/// Fetches one YouTube Music endpoint ("search" or "next") with the page's JSON request body.
+/// Fetches one YouTube Music endpoint ("search" or "next") with the board's JSON request body.
 enum YouTubeMusic {
     static func fetch(endpoint: String, body: Data, done: @escaping @Sendable (Data?, String?) -> Void) {
         guard ["search", "next"].contains(endpoint),
@@ -41,26 +37,54 @@ enum YouTubeMusic {
 /// The server the board's website talks to: POST /ytm/search, POST /ytm/next, GET /ping.
 final class PhoneServer {
     static let shared = PhoneServer()
-    var onRequest: (() -> Void)?
-    private var listener: NWListener?
-    private let queue = DispatchQueue(label: "bflat.server")
+    static let port: UInt16 = 8080
 
-    func start() {
-        stop()
-        guard let listener = try? NWListener(using: .tcp, on: 8080) else { return }
-        listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
-        listener.stateUpdateHandler = { [weak self] state in
-            if case .failed = state {
-                self?.queue.asyncAfter(deadline: .now() + 2) { DispatchQueue.main.async { self?.start() } }
-            }
-        }
-        listener.start(queue: queue)
-        self.listener = listener
+    struct Stats {
+        var up = false
+        var requests = 0
+        var sent = 0
+        var received = 0
+        var last = ""
     }
 
-    func stop() {
-        listener?.cancel()
-        listener = nil
+    private var listener: NWListener?
+    private var stats = Stats()
+    private let queue = DispatchQueue(label: "bflat.server")
+
+    /// A copy of the counters, safe to read from any thread.
+    func snapshot() -> Stats { queue.sync { stats } }
+
+    func start() {
+        queue.sync {
+            listener?.cancel()
+            listener = nil
+            stats.up = false
+        }
+        guard let port = NWEndpoint.Port(rawValue: Self.port),
+              let listener = try? NWListener(using: .tcp, on: port) else { return }
+        listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            // Ignore late events from a listener that was replaced.
+            guard let self, let listener, self.listener === listener else { return }
+            switch state {
+            case .ready:
+                self.stats.up = true
+            case .failed, .cancelled:
+                self.stats.up = false
+                if case .failed = state {
+                    self.queue.asyncAfter(deadline: .now() + 2) { DispatchQueue.main.async { self.start() } }
+                }
+            default:
+                break
+            }
+        }
+        queue.sync { self.listener = listener }
+        listener.start(queue: queue)
+    }
+
+    private func note(_ what: String) {
+        let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+        stats.last = "\(time)  \(what)"
     }
 
     private func serve(_ connection: NWConnection) {
@@ -72,7 +96,10 @@ final class PhoneServer {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, finished, error in
             guard let self else { return }
             var buffer = buffer
-            if let data { buffer.append(data) }
+            if let data {
+                buffer.append(data)
+                self.stats.received += data.count
+            }
             if let request = Request(buffer) {
                 self.handle(request, connection)
             } else if finished || error != nil || buffer.count > 256 * 1024 {
@@ -96,15 +123,19 @@ final class PhoneServer {
             send(connection, status: "404 Not Found", body: Data("{\"error\":\"NOT_FOUND\"}".utf8))
             return
         }
-        DispatchQueue.main.async { self.onRequest?() }
+        stats.requests += 1
         let endpoint = String(request.path.dropFirst("/ytm/".count))
         YouTubeMusic.fetch(endpoint: endpoint, body: request.body) { [weak self] data, error in
             guard let self else { return }
-            if let data {
-                self.send(connection, status: "200 OK", body: data)
-            } else {
-                let text = (error ?? "failed").replacingOccurrences(of: "\"", with: "'")
-                self.send(connection, status: "502 Bad Gateway", body: Data("{\"error\":\"\(text)\"}".utf8))
+            self.queue.async {
+                if let data {
+                    self.note(endpoint == "next" ? "up next" : endpoint)
+                    self.send(connection, status: "200 OK", body: data)
+                } else {
+                    self.note("error: \(error ?? "failed")")
+                    let text = (error ?? "failed").replacingOccurrences(of: "\"", with: "'")
+                    self.send(connection, status: "502 Bad Gateway", body: Data("{\"error\":\"\(text)\"}".utf8))
+                }
             }
         }
     }
@@ -119,7 +150,9 @@ final class PhoneServer {
             "Access-Control-Allow-Private-Network: true\r\n" +
             "Cache-Control: no-store\r\n" +
             "Connection: close\r\n\r\n"
-        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+        let out = Data(head.utf8) + body
+        stats.sent += out.count
+        connection.send(content: out, completion: .contentProcessed { _ in connection.cancel() })
     }
 
     /// A complete HTTP request (headers plus Content-Length bytes of body), or nil if more is needed.
@@ -150,24 +183,38 @@ final class PhoneServer {
     }
 }
 
+/// This phone's IPv4 address on the hotspot (the "bridge" interface), else on Wi-Fi.
+func phoneAddress() -> String? {
+    var list: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&list) == 0, let first = list else { return nil }
+    defer { freeifaddrs(list) }
+    var found: [String: String] = [:]
+    for pointer in sequence(first: first, next: { $0.pointee.ifa_next }) {
+        let entry = pointer.pointee
+        guard let addr = entry.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+            found[String(cString: entry.ifa_name)] = String(cString: host)
+        }
+    }
+    if let bridge = found.first(where: { $0.key.hasPrefix("bridge") })?.value { return bridge }
+    return found["en0"]
+}
+
 @main
 struct BbJazzApp: App {
     @Environment(\.scenePhase) private var phase
 
-    init() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-    }
-
     var body: some Scene {
         WindowGroup {
-            PlayerView()
+            StatusView()
                 .ignoresSafeArea()
                 .background(Color.black)
                 .preferredColorScheme(.dark)
         }
         .onChange(of: phase) { now in
             if now == .active {
-                // The board needs this phone reachable: keep the app awake and the server up.
+                // iOS pauses the server in the background: restart it on return, keep the screen on.
                 UIApplication.shared.isIdleTimerDisabled = true
                 PhoneServer.shared.start()
             }
@@ -175,86 +222,46 @@ struct BbJazzApp: App {
     }
 }
 
-struct PlayerView: UIViewRepresentable {
-    func makeCoordinator() -> Bridge { Bridge() }
+struct StatusView: UIViewRepresentable {
+    final class Coordinator {
+        var timer: Timer?
+        deinit { timer?.invalidate() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.allowsInlineMediaPlayback = true
-        // Lets the next song in the queue start on its own. Nothing plays until a song is tapped:
-        // the page never starts playback by itself.
-        config.mediaTypesRequiringUserActionForPlayback = []
-        let content = config.userContentController
-        content.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "net")
-        content.add(context.coordinator, name: "state")
-
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
+        web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        web.navigationDelegate = context.coordinator
-
         if let file = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Web")
-            ?? Bundle.main.url(forResource: "index", withExtension: "html"),
-           let html = try? String(contentsOf: file, encoding: .utf8) {
-            // A real https origin: YouTube's embedded player refuses to play without one.
-            web.loadHTMLString(html, baseURL: URL(string: "https://bbjazz.app/"))
-        }
-        PhoneServer.shared.onRequest = { [weak web] in
-            web?.evaluateJavaScript("window.bbBoard && window.bbBoard()", completionHandler: nil)
+            ?? Bundle.main.url(forResource: "index", withExtension: "html") {
+            web.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
         }
         UIApplication.shared.isIdleTimerDisabled = true
         PhoneServer.shared.start()
+
+        context.coordinator.timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak web] _ in
+            let s = PhoneServer.shared.snapshot()
+            let info: [String: Any] = [
+                "up": s.up,
+                "address": phoneAddress().map { "\($0):\(PhoneServer.port)" } ?? "",
+                "requests": s.requests,
+                "sent": s.sent,
+                "received": s.received,
+                "last": s.last,
+            ]
+            guard let json = try? JSONSerialization.data(withJSONObject: info),
+                  let text = String(data: json, encoding: .utf8) else { return }
+            Task { @MainActor in
+                web?.evaluateJavaScript("window.bbStats && window.bbStats(\(text))", completionHandler: nil)
+            }
+        }
         return web
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
-}
-
-@MainActor
-final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKScriptMessageHandler, WKNavigationDelegate {
-    // "net": POST the page's request to YouTube Music and hand back the response text.
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage,
-                               replyHandler: @escaping (Any?, String?) -> Void) {
-        guard let info = message.body as? [String: Any],
-              let address = info["url"] as? String,
-              let url = URL(string: address),
-              url.scheme == "https", url.host == "music.youtube.com",
-              let body = info["body"] as? String else {
-            replyHandler(nil, "bad request")
-            return
-        }
-        let endpoint = url.lastPathComponent
-        YouTubeMusic.fetch(endpoint: endpoint, body: Data(body.utf8)) { @Sendable data, error in
-            let text = data.flatMap { String(data: $0, encoding: .utf8) }
-            DispatchQueue.main.async {
-                if let text {
-                    replyHandler(text, nil)
-                } else {
-                    replyHandler(nil, error ?? "failed")
-                }
-            }
-        }
-    }
-
-    // "state": make sure audio is active once something plays.
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "state", let info = message.body as? [String: Any] else { return }
-        if (info["playing"] as? Bool) == true { try? AVAudioSession.sharedInstance().setActive(true) }
-    }
-
-    // Links the user taps (e.g. "Watch on YouTube") open outside the app.
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if navigationAction.navigationType == .linkActivated,
-           navigationAction.targetFrame?.isMainFrame != false,
-           let url = navigationAction.request.url, url.host != "bbjazz.app" {
-            UIApplication.shared.open(url)
-            decisionHandler(.cancel)
-            return
-        }
-        decisionHandler(.allow)
-    }
 }
