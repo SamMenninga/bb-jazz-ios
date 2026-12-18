@@ -20,11 +20,11 @@ targets:
         CFBundleVersion: "1"
         UILaunchScreen:
           UIColorName: LaunchBackground
-        UIBackgroundModes: [audio]
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: B♭ sends YouTube Music results to the B♭ board on your hotspot.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.bbjazz.player
