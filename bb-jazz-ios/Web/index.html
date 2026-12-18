@@ -6,381 +6,50 @@
 <meta name="color-scheme" content="dark">
 <title>B♭</title>
 <style>
-  :root { --bg:#000; --card:#121212; --line:#262626; --text:#fff; --dim:#8c8c8c; --accent:#fff; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html, body { margin:0; background:var(--bg); color:var(--text);
-    font:15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-  body { padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-  button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
-  header { display:flex; align-items:center; gap:10px; padding:12px 16px 8px; }
-  .logo { font-weight:800; font-size:20px; letter-spacing:.2px; flex:1; }
-  .pill { font-size:12px; color:var(--dim); border:1px solid var(--line); border-radius:999px; padding:5px 10px; }
-  .pill.bad { color:var(--text); border-color:var(--text); }
-  #wifi { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.75); display:none; align-items:center; justify-content:center; }
-  #wifi.open { display:flex; }
-  #wifi .card { background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:18px; width:min(92vw,380px); max-height:86vh; overflow:auto; }
-  #wifi h3 { margin:0 0 4px; font-size:16px; } #wifi p { margin:0 0 12px; color:var(--dim); font-size:13px; }
-  #wList button { display:flex; justify-content:space-between; width:100%; text-align:left; background:var(--card); border-radius:8px; padding:10px; margin-bottom:6px; }
-  #wifi input { width:100%; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; margin:6px 0; font:inherit; font-size:16px; }
-  #wifi .btns { display:flex; gap:8px; margin-top:8px; } #wifi .btns button { flex:1; padding:10px; border-radius:8px; background:var(--card); border:1px solid var(--line); }
-  #wifi .btns .go { background:var(--text); color:var(--bg); border-color:var(--text); }
-  #wMsg { min-height:18px; font-size:13px; color:var(--dim); margin-top:8px; }
-    body::before { content:''; position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--bg); z-index:10; }
-  #player { position:sticky; top:env(safe-area-inset-top); z-index:5; background:var(--bg); border-bottom:1px solid var(--line); }
-  #player[hidden] { display:none; }
-  #ytbox { width:100%; aspect-ratio:16/9; background:#0a0a0a; }
-  #ytbox iframe, #yt { width:100%; height:100%; display:block; border:0; }
-  .np { padding:10px 16px 12px; }
-  .np-title { font-weight:700; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .np-sub { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .seek { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
-  .seek input { flex:1; accent-color:var(--accent); }
-  .ctl { display:flex; justify-content:center; align-items:center; gap:34px; margin-top:6px; }
-  .ctl button svg { width:28px; height:28px; fill:var(--text); display:block; }
-  .ctl .play { width:56px; height:56px; border-radius:50%; background:var(--accent); display:grid; place-items:center; }
-  .ctl .play svg { fill:var(--bg); width:26px; height:26px; }
-  form { padding:10px 16px 6px; }
-  form input { width:100%; padding:11px 14px; border-radius:12px; border:1px solid var(--line); background:var(--card);
-    color:var(--text); font:inherit; font-size:16px; outline:none; }
-  form input:focus { border-color:var(--accent); }
-  .chips { display:flex; gap:8px; overflow-x:auto; padding:6px 16px 4px; scrollbar-width:none; }
-  .chips::-webkit-scrollbar { display:none; }
-  .chip { flex:none; padding:7px 12px; border-radius:999px; background:var(--card); border:1px solid var(--line); font-size:13px; }
-  .tabs { display:flex; gap:18px; padding:12px 16px 4px; border-bottom:1px solid var(--line); }
-  .tab { padding-bottom:8px; color:var(--dim); font-weight:600; }
-  .tab.on { color:var(--text); box-shadow:inset 0 -2px var(--accent); }
-  .list { padding:4px 0 24px; }
-  .row { display:flex; align-items:center; gap:12px; padding:8px 16px; width:100%; text-align:left; }
-  .row:active { background:var(--card); }
-  .row img { width:48px; height:48px; border-radius:6px; object-fit:cover; background:var(--card); flex:none; }
-  .row .meta { flex:1; min-width:0; }
-  .row .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .row .s { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .row .d { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
-  .row.cur .t { color:var(--accent); font-weight:700; }
-  .note { color:var(--dim); padding:24px 16px; text-align:center; }
-  #toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%);
-    background:var(--card); border:1px solid var(--line); padding:9px 14px; border-radius:10px; font-size:13px; opacity:0;
-    transition:opacity .25s; pointer-events:none; max-width:90%; }
-  #toast.on { opacity:1; }
+  html, body { margin:0; height:100%; background:#000; color:#fff;
+    font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; justify-content:center; padding:env(safe-area-inset-top) 28px env(safe-area-inset-bottom); box-sizing:border-box; }
+  .logo { font-weight:800; font-size:22px; margin-bottom:28px; }
+  .state { display:flex; align-items:center; gap:10px; font-size:17px; margin-bottom:24px; }
+  .dot { width:10px; height:10px; border-radius:50%; border:1.5px solid #fff; box-sizing:border-box; }
+  .up .dot { background:#fff; }
+  .down { color:#777; } .down .dot { border-color:#777; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:10px 24px; margin:0; }
+  dt { color:#777; }
+  dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:14px; }
+  .foot { color:#555; font-size:12px; margin-top:36px; }
 </style>
 </head>
 <body>
-<header><div class="logo">B♭</div><button class="pill" id="pill" hidden></button></header>
-
-<section id="player" hidden>
-  <div id="ytbox"><div id="yt"></div></div>
-  <div class="np">
-    <div class="np-title" id="npTitle"></div>
-    <div class="np-sub" id="npSub"></div>
-    <div class="seek"><span id="tCur">0:00</span><input id="seek" type="range" min="0" max="1" step="1" value="0"><span id="tDur">0:00</span></div>
-    <div class="ctl">
-      <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
-      <button id="play" class="play" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg></button>
-      <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
-    </div>
-  </div>
-</section>
-
-<form id="search" autocomplete="off"><input id="q" type="search" placeholder="Search songs, artists, albums" enterkeyhint="search"></form>
-<div class="chips" id="chips"></div>
-<div class="tabs"><button class="tab on" data-tab="results">Results</button><button class="tab" data-tab="queue">Up next</button></div>
-<div class="list" id="results"><div class="note">Search for a song, or pick an artist above.<br>Nothing plays until you tap a song.</div></div>
-<div class="list" id="queue" hidden><div class="note">Tap a song and similar jazz lines up here.</div></div>
-<div id="toast"></div>
-<div id="wifi"><div class="card">
-  <h3>Internet Wi-Fi</h3><p>The board gets internet from this network. Pick your iPhone's hotspot.</p>
-  <div id="wList"></div>
-  <div id="wForm" hidden><input id="wSsid" placeholder="Network name"><input id="wPass" type="password" placeholder="Password" autocomplete="off"></div>
-  <div id="wMsg"></div>
-  <div class="btns"><button id="wRescan">Rescan</button><button id="wClose">Close</button><button id="wJoin" class="go">Join</button></div>
-</div></div>
-
+  <div class="logo">B♭</div>
+  <div class="state down" id="state"><span class="dot"></span><span id="stateText">Starting…</span></div>
+  <dl>
+    <dt>Address</dt><dd id="addr">–</dd>
+    <dt>Requests</dt><dd id="reqs">0</dd>
+    <dt>Sent</dt><dd id="sent">0 B</dd>
+    <dt>Received</dt><dd id="recv">0 B</dd>
+    <dt>Last</dt><dd id="last">–</dd>
+  </dl>
+  <div class="foot">Keep this app open while the board is in use.</div>
 <script>
 'use strict';
-// ---------- YouTube Music catalog (search + "radio" for up next) ----------
-const CLIENT = { clientName: 'WEB_REMIX', clientVersion: '1.20251201.01.00', hl: 'en', gl: 'US' };
-const SONGS_ONLY = 'EgWKAQIIAWoMEA4QChADEAQQCRAF';
-
-// Inside the iPhone app, the app fetches it. On the board's website, the page asks the B♭ app
-// on the hotspot iPhone (the board's gateway) over Wi-Fi; the app fetches it and sends it back.
-const BRIDGE = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.net;
-const PHONE_PORT = 8080;
-let phoneBase = new URLSearchParams(location.search).get('phone');
-if (phoneBase) phoneBase = 'http://' + phoneBase;
-let boardStatus = null;
-async function phone() {
-  if (phoneBase) return phoneBase;
-  if (!boardStatus) await refreshStatus();
-  const gw = (boardStatus && boardStatus.gw) || '172.20.10.1';
-  return `http://${gw}:${PHONE_PORT}`;
-}
-async function ytm(endpoint, payload) {
-  const body = JSON.stringify({ context: { client: CLIENT }, ...payload });
-  if (BRIDGE) {
-    const url = `https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`;
-    return JSON.parse(await BRIDGE.postMessage({ url, body }));
-  }
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 15000);
-  let r;
-  try { r = await fetch(`${await phone()}/ytm/${endpoint}`, { method: 'POST', body, signal: ctl.signal, cache: 'no-store' }); }
-  catch { throw new Error("Can't reach the iPhone. Open the B♭ app on the hotspot iPhone and keep it open."); }
-  finally { clearTimeout(t); }
-  if (!r.ok) throw new Error(r.status === 502 ? 'The iPhone could not reach YouTube Music.' : 'HTTP ' + r.status);
-  return r.json();
-}
-// Only YouTube Music audio tracks (album cover, no music video).
-const isAudioTrack = (item) => { const j = JSON.stringify(item); return !/MUSIC_VIDEO_TYPE_(?!ATV)/.test(j); };
-
-const runsText = (t) => ((t && t.runs) || []).map((r) => r.text).join('');
-const thumbOf = (th) => { const l = (th && th.thumbnails) || []; return l.length ? l[l.length - 1].url : ''; };
-const sized = (u, n) => (u || '').replace(/=w\d+-h\d+/, `=w${n}-h${n}`);
-const secs = (s) => String(s || '').split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0);
-const isTime = (s) => /^\d{1,2}(:\d{2}){1,2}$/.test(s);
-
-function splitByline(text) {
-  const parts = text.split(' • ').map((s) => s.trim()).filter(Boolean);
-  let duration = '';
-  if (parts.length && isTime(parts[parts.length - 1])) duration = parts.pop();
-  if (parts.length > 1 && /^Song$|^Video$/.test(parts[0])) parts.shift();
-  return { artist: parts[0] || '', album: parts.slice(1).filter((p) => !/^\d{4}$/.test(p)).join(' • '), duration };
-}
-
-async function searchSongs(q) {
-  const d = await ytm('search', { query: q, params: SONGS_ONLY });
-  const tabs = d?.contents?.tabbedSearchResultsRenderer?.tabs || [];
-  const sections = tabs[0]?.tabRenderer?.content?.sectionListRenderer?.contents || [];
-  const out = [];
-  for (const s of sections) {
-    for (const it of s.musicShelfRenderer?.contents || []) {
-      const r = it.musicResponsiveListItemRenderer;
-      const id = r?.playlistItemData?.videoId;
-      if (!id || !isAudioTrack(r)) continue;
-      const cols = r.flexColumns || [];
-      const by = splitByline(runsText(cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text));
-      out.push({ id, title: runsText(cols[0]?.musicResponsiveListItemFlexColumnRenderer?.text), ...by,
-        thumb: thumbOf(r.thumbnail?.musicThumbnailRenderer?.thumbnail) });
-    }
-  }
-  return out;
-}
-
-const NOT_JAZZ = /soundtrack|motion picture|\bOST\b|anime/i;
-async function radio(id) {
-  const d = await ytm('next', { videoId: id, playlistId: 'RDAMVM' + id, isAudioOnly: true });
-  const tabs = d?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
-  const items = tabs[0]?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents || [];
-  return items.map((x) => x.playlistPanelVideoRenderer).filter((r) => r && r.videoId && isAudioTrack(r)).map((r) => {
-    const by = splitByline(runsText(r.longBylineText));
-    return { id: r.videoId, title: runsText(r.title), ...by, duration: runsText(r.lengthText) || by.duration, thumb: thumbOf(r.thumbnail) };
-  }).filter((t) => !NOT_JAZZ.test(`${t.album} ${t.artist}`));
-}
-
-// ---------- UI ----------
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-let toastT = 0;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
-
-const ARTISTS = ['Thelonious Monk', 'Charles Mingus', 'Miles Davis', 'John Coltrane', 'Bill Evans', 'Art Blakey',
-  'Sonny Rollins', 'Duke Ellington', 'Charlie Parker', 'Dexter Gordon', 'Herbie Hancock', 'Ella Fitzgerald', 'Chet Baker'];
-$('chips').innerHTML = ARTISTS.map((a) => `<button class="chip">${esc(a)}</button>`).join('');
-$('chips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { $('q').value = b.textContent; runSearch(); } });
-
-function showTab(name) {
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
-  $('results').hidden = name !== 'results';
-  $('queue').hidden = name !== 'queue';
-}
-document.querySelector('.tabs').addEventListener('click', (e) => { const t = e.target.closest('.tab'); if (t) showTab(t.dataset.tab); });
-
-const rowHtml = (t, i, cur) => `<button class="row${cur ? ' cur' : ''}" data-i="${i}">
-  <img loading="lazy" src="${esc(sized(t.thumb, 120))}" alt="">
-  <div class="meta"><div class="t">${esc(t.title)}</div><div class="s">${esc([t.artist, t.album].filter(Boolean).join(' • '))}</div></div>
-  <div class="d">${esc(t.duration)}</div></button>`;
-
-let results = [];
-let searchSeq = 0;
-async function runSearch() {
-  const q = $('q').value.trim();
-  if (!q) return;
-  $('q').blur();
-  showTab('results');
-  const seq = ++searchSeq;
-  $('results').innerHTML = '<div class="note">Searching…</div>';
-  try {
-    const list = await searchSongs(q);
-    if (seq !== searchSeq) return;
-    results = list;
-    $('results').innerHTML = list.length ? list.map((t, i) => rowHtml(t, i, false)).join('') : '<div class="note">No songs found.</div>';
-  } catch (e) {
-    if (seq === searchSeq) $('results').innerHTML = `<div class="note">Search failed. ${esc(e.message || e)}</div>`;
-  }
-}
-$('search').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
-$('results').addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) startFrom(results[Number(r.dataset.i)]); });
-$('queue').addEventListener('click', (e) => { const r = e.target.closest('.row'); if (r) playAt(Number(r.dataset.i)); });
-
-// ---------- queue + YouTube player ----------
-let queue = [];
-let idx = -1;
-let player = null;
-let playerReady = null;
-let playing = false;
-let errorsInRow = 0;
-
-function renderQueue() {
-  $('queue').innerHTML = queue.length ? queue.map((t, i) => rowHtml(t, i, i === idx)).join('') : '<div class="note">Nothing queued.</div>';
-}
-
-function loadYouTubeApi() {
-  if (playerReady) return playerReady;
-  playerReady = new Promise((resolve) => {
-    window.onYouTubeIframeAPIReady = () => {
-      player = new YT.Player('yt', {
-        width: '100%', height: '100%',
-        playerVars: { playsinline: 1, rel: 0, controls: 1, fs: 0, origin: location.origin, widget_referrer: location.origin },
-        events: { onReady: () => resolve(player), onStateChange, onError },
-      });
-    };
-    const s = document.createElement('script');
-    s.src = 'https://www.youtube.com/iframe_api';
-    document.head.appendChild(s);
-  });
-  return playerReady;
-}
-
-function setPlaying(on) {
-  playing = on;
-  $('playIcon').innerHTML = on ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
-  $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
-  try { window.webkit.messageHandlers.state.postMessage({ playing: on }); } catch {}
-}
-
-function onStateChange(e) {
-  if (e.data === YT.PlayerState.PLAYING) { setPlaying(true); errorsInRow = 0; }
-  else if (e.data === YT.PlayerState.PAUSED) setPlaying(false);
-  else if (e.data === YT.PlayerState.ENDED) { setPlaying(false); if (idx < queue.length - 1) playAt(idx + 1); }
-}
-function onError(e) {
-  setPlaying(false);
-  const t = queue[idx];
-  errorsInRow++;
-  if (errorsInRow > 5) { toast('Several songs in a row would not play. Stopped.'); return; }
-  toast(`“${t ? t.title : 'This song'}” can't play here (YouTube error ${e.data}), skipping`);
-  if (idx < queue.length - 1) setTimeout(() => playAt(idx + 1), 800);
-}
-
-async function playAt(i) {
-  if (i < 0 || i >= queue.length) return;
-  idx = i;
-  const t = queue[i];
-  $('player').hidden = false;
-  $('npTitle').textContent = t.title;
-  $('npSub').textContent = [t.artist, t.album].filter(Boolean).join(' • ');
-  $('seek').value = 0; $('tCur').textContent = '0:00'; $('tDur').textContent = t.duration || '0:00';
-  renderQueue();
-  const p = await loadYouTubeApi();
-  p.loadVideoById(t.id);
-}
-
-async function startFrom(t) {
-  if (!t) return;
-  queue = [t];
-  errorsInRow = 0;
-  playAt(0);
-  try {
-    const more = (await radio(t.id)).filter((x) => x.id !== t.id);
-    if (queue[0] === t) { queue.push(...more); renderQueue(); }
-  } catch { toast('Could not load songs to follow this one.'); }
-}
-
-$('play').addEventListener('click', () => {
-  if (!player) return;
-  if (playing) player.pauseVideo(); else player.playVideo();
-});
-$('next').addEventListener('click', () => { if (idx < queue.length - 1) playAt(idx + 1); });
-$('prev').addEventListener('click', () => {
-  if (player && player.getCurrentTime && player.getCurrentTime() > 3) player.seekTo(0, true);
-  else if (idx > 0) playAt(idx - 1);
-});
-
-let dragging = false;
-$('seek').addEventListener('input', () => { dragging = true; $('tCur').textContent = fmt($('seek').value); });
-$('seek').addEventListener('change', () => { dragging = false; if (player) player.seekTo(Number($('seek').value), true); });
-setInterval(() => {
-  if (!player || !player.getDuration || dragging) return;
-  const d = player.getDuration() || 0, c = player.getCurrentTime() || 0;
-  if (d) { $('seek').max = Math.floor(d); $('tDur').textContent = fmt(d); }
-  $('seek').value = Math.floor(c); $('tCur').textContent = fmt(c);
-}, 500);
-
-// ---------- board: Wi-Fi setup; app: "Board" indicator ----------
-const pill = $('pill');
-window.bbBoard = () => { pill.hidden = false; pill.textContent = 'Board ✓'; clearTimeout(window.bbBoardT);
-  window.bbBoardT = setTimeout(() => { pill.textContent = 'Board'; }, 60000); };
-if (BRIDGE) { pill.hidden = false; pill.textContent = 'Board'; pill.title = 'Turns ✓ when the B♭ board uses this phone'; }
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function getJson(url, ms = 4000) {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
-  try { return await (await fetch(url, { cache: 'no-store', signal: ctl.signal })).json(); } finally { clearTimeout(t); }
-}
-async function refreshStatus() {
-  try { boardStatus = await getJson('/api/status'); } catch { boardStatus = null; }
-  if (!boardStatus || typeof boardStatus.sta !== 'number') return null;   // not on the board
-  pill.hidden = false;
-  pill.textContent = boardStatus.connected ? `Wi-Fi: ${boardStatus.ssid}` : boardStatus.sta === 1 ? 'Wi-Fi: connecting…' : 'Wi-Fi: set up';
-  pill.classList.toggle('bad', !boardStatus.connected);
-  return boardStatus;
-}
-let chosen = null, scanToken = 0, joinTimer = 0;
-function renderNets(nets) {
-  if (!nets.length) { $('wList').innerHTML = '<p>No networks found. Tap Rescan.</p>'; return; }
-  $('wList').innerHTML = nets.map((n, i) => `<button data-i="${i}"><span>${esc(n.ssid || '(hidden)')}</span><span>${n.secured ? '🔒 ' : ''}${n.rssi} dBm</span></button>`).join('');
-  $('wList').querySelectorAll('button').forEach((b) => { b.onclick = () => pickNet(nets[+b.dataset.i]); });
-}
-// While the board scans, its radio leaves the hotspot channel for a few seconds: poll and retry.
-async function scanNets(start) {
-  const token = ++scanToken;
-  $('wList').innerHTML = '<p>Scanning…</p>';
-  if (start) { try { await getJson('/api/wifi/scan?start=1'); } catch {} }
-  for (let i = 0; i < 25 && token === scanToken; i++) {
-    await sleep(i === 0 ? 1200 : 1500);
-    try { const r = await getJson('/api/wifi/scan'); if (token !== scanToken) return; if (r.status !== 1) return renderNets(r.networks); } catch {}
-  }
-  if (token === scanToken) $('wList').innerHTML = '<p>Scan is taking too long. Tap Rescan.</p>';
-}
-function pickNet(n) {
-  chosen = n; $('wSsid').value = n.ssid; $('wPass').value = '';
-  $('wPass').hidden = !(n.secured && !n.known); $('wForm').hidden = false; $('wMsg').textContent = '';
-}
-async function joinNet() {
-  if (!$('wSsid').value) return;
-  const body = new URLSearchParams({ ssid: $('wSsid').value, pass: $('wPass').value });
-  $('wMsg').textContent = 'Joining… this Wi-Fi may drop for a few seconds; reconnect to it if so.';
-  try { await fetch('/api/wifi/join', { method: 'POST', body, cache: 'no-store' }); } catch {}
-  clearInterval(joinTimer);
-  joinTimer = setInterval(async () => {
-    const st = await refreshStatus();
-    if (st && st.connected) { clearInterval(joinTimer); $('wMsg').textContent = `Connected to ${st.ssid}.`; setTimeout(() => $('wifi').classList.remove('open'), 1200); }
-    else if (st && st.sta === 3) { clearInterval(joinTimer); $('wMsg').textContent = 'Could not connect. Check the password and try again.'; }
-  }, 2000);
-}
-function openWifi() {
-  $('wifi').classList.add('open'); $('wForm').hidden = true; $('wList').innerHTML = '<p>Loading…</p>';
-  getJson('/api/wifi/scan').then((r) => (r.status === 2 && r.networks.length ? renderNets(r.networks) : scanNets(true))).catch(() => scanNets(true));
-}
-if (!BRIDGE) {
-  pill.onclick = openWifi;
-  $('wClose').onclick = () => $('wifi').classList.remove('open');
-  $('wRescan').onclick = () => scanNets(true);
-  $('wJoin').onclick = joinNet;
-  $('wSsid').addEventListener('input', () => { $('wPass').hidden = false; });
-  refreshStatus().then((st) => { if (st) { if (!st.connected && st.sta !== 1) openWifi(); setInterval(refreshStatus, 10000); } });
-}
+const size = (n) => {
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + ' ' + u[i];
+};
+// The app calls this every second.
+window.bbStats = (s) => {
+  $('state').className = 'state ' + (s.up ? 'up' : 'down');
+  $('stateText').textContent = s.up ? 'Running' : 'Stopped';
+  $('addr').textContent = s.address || '–';
+  $('reqs').textContent = s.requests;
+  $('sent').textContent = size(s.sent);
+  $('recv').textContent = size(s.received);
+  $('last').textContent = s.last || '–';
+};
 </script>
 </body>
 </html>
