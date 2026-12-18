@@ -32,6 +32,75 @@ enum YouTubeMusic {
             }
         }.resume()
     }
+
+    /// Fetches the audio stream for a video ID and streams it.
+    static func streamAudio(videoId: String, sendChunk: @escaping @Sendable (Data) -> Void, done: @escaping @Sendable (String?) -> Void) {
+        // Fetch the player response to get stream URLs.
+        let body = try! JSONSerialization.data(withJSONObject: [
+            "context": [
+                "client": [
+                    "clientName": "WEB",
+                    "clientVersion": "2.20240000.00.00"
+                ]
+            ],
+            "videoId": videoId
+        ])
+
+        guard let url = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false") else {
+            done("bad request")
+            return
+        }
+
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+
+            guard error == nil, status == 200, let data else {
+                done(error?.localizedDescription ?? "HTTP \(status)")
+                return
+            }
+
+            // Extract audio stream URL from the response.
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let streamingData = json["streamingData"] as? [String: Any],
+                  let formats = streamingData["formats"] as? [[String: Any]] else {
+                done("no stream found")
+                return
+            }
+
+            // Find an audio-only format (usually m4a).
+            guard let format = formats.first(where: { f in
+                (f["mimeType"] as? String)?.contains("audio") ?? false
+            }),
+            let urlStr = format["url"] as? String,
+            let streamUrl = URL(string: urlStr) else {
+                done("no audio format")
+                return
+            }
+
+            // Stream the audio file in chunks.
+            let session = URLSession(configuration: .default)
+            var request = URLRequest(url: streamUrl, timeoutInterval: 300)
+            request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+
+            session.dataTask(with: request) { data, response, error in
+                if let error {
+                    done(error.localizedDescription)
+                } else if let data {
+                    sendChunk(data)
+                    done(nil)
+                } else {
+                    done("stream empty")
+                }
+            }.resume()
+        }.resume()
+    }
 }
 
 /// The server the board's website talks to: POST /ytm/search, POST /ytm/next, GET /ping.
@@ -119,6 +188,14 @@ final class PhoneServer {
             send(connection, status: "200 OK", body: Data("{\"ok\":true}".utf8))
             return
         }
+        if request.method == "GET", request.path.hasPrefix("/api/ytm/stream") {
+            stats.requests += 1
+            let query = String(request.path.dropFirst("/api/ytm/stream?id=".count))
+            let videoId = URLComponents(string: "/?\(query)")?.queryItems?.first(where: { $0.name == "id" })?.value ?? query
+            self.note("streaming: \(videoId)")
+            streamAudio(connection: connection, videoId: videoId)
+            return
+        }
         guard request.method == "POST", request.path.hasPrefix("/ytm/") else {
             send(connection, status: "404 Not Found", body: Data("{\"error\":\"NOT_FOUND\"}".utf8))
             return
@@ -138,6 +215,46 @@ final class PhoneServer {
                 }
             }
         }
+    }
+
+    private func streamAudio(connection: NWConnection, videoId: String) {
+        var sent = false
+        YouTubeMusic.streamAudio(videoId: videoId,
+            sendChunk: { [weak self] chunk in
+                guard let self else { return }
+                self.queue.async {
+                    if !sent {
+                        sent = true
+                        let head = "HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: audio/mpeg\r\n" +
+                            "Content-Length: -1\r\n" +
+                            "Cache-Control: no-store\r\n" +
+                            "Connection: keep-alive\r\n\r\n"
+                        self.stats.sent += head.utf8.count
+                        connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
+                    }
+                    self.stats.sent += chunk.count
+                    connection.send(content: chunk, completion: .contentProcessed { _ in })
+                }
+            },
+            done: { [weak self] error in
+                guard let self else { return }
+                self.queue.async {
+                    if !sent {
+                        let head = "HTTP/1.1 503 Service Unavailable\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: 32\r\n" +
+                            "Connection: close\r\n\r\n"
+                        let body = Data("{\"error\":\"audio not available\"}".utf8)
+                        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+                    } else {
+                        connection.cancel()
+                    }
+                    if let error {
+                        self.note("stream error: \(error)")
+                    }
+                }
+            })
     }
 
     private func send(_ connection: NWConnection, status: String, body: Data) {
