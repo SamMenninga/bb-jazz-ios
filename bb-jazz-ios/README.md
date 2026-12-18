@@ -1,8 +1,9 @@
 # B♭ for iPhone
 
-A YouTube Music jazz player. Search any song (e.g. "moanin mingus big band"). Tap one, and
-similar jazz lines up after it. Songs play through YouTube's own player, inside the app.
-Nothing plays until you tap a song, and the screen stays awake while music is playing.
+The YouTube Music source for the B♭ board. The board's website (on a Chromebook, PC, etc.)
+asks this phone over the hotspot for search and up-next results; the app fetches them from
+YouTube Music and sends them back. The app's screen only shows whether the server is up and
+how much data it has moved. Keep it open while using the board.
 
 ## Build the app on GitHub
 
@@ -27,7 +28,5 @@ On the iPhone, the first time:
 
 ## Notes
 
-- Music comes out of the iPhone, or whatever it's connected to (Bluetooth, AirPlay, AUX).
-- Keep the app open while listening. YouTube's player stops when the app is in the background
-  or the phone is locked.
-- A few songs don't allow playback outside YouTube. The app says so and skips to the next one.
+- The first time it opens, allow B♭ to find devices on your local network, or the board can't reach it.
+- iOS pauses apps in the background, so keep B♭ open. It keeps the screen on.
