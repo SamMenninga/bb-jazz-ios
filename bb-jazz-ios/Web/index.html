@@ -13,7 +13,18 @@
   body { padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   button { font:inherit; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
   header { display:flex; align-items:center; gap:10px; padding:12px 16px 8px; }
-  .logo { font-weight:800; font-size:20px; letter-spacing:.2px; }
+  .logo { font-weight:800; font-size:20px; letter-spacing:.2px; flex:1; }
+  .pill { font-size:12px; color:var(--dim); border:1px solid var(--line); border-radius:999px; padding:5px 10px; }
+  .pill.bad { color:var(--text); border-color:var(--text); }
+  #wifi { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.75); display:none; align-items:center; justify-content:center; }
+  #wifi.open { display:flex; }
+  #wifi .card { background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:18px; width:min(92vw,380px); max-height:86vh; overflow:auto; }
+  #wifi h3 { margin:0 0 4px; font-size:16px; } #wifi p { margin:0 0 12px; color:var(--dim); font-size:13px; }
+  #wList button { display:flex; justify-content:space-between; width:100%; text-align:left; background:var(--card); border-radius:8px; padding:10px; margin-bottom:6px; }
+  #wifi input { width:100%; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; margin:6px 0; font:inherit; font-size:16px; }
+  #wifi .btns { display:flex; gap:8px; margin-top:8px; } #wifi .btns button { flex:1; padding:10px; border-radius:8px; background:var(--card); border:1px solid var(--line); }
+  #wifi .btns .go { background:var(--text); color:var(--bg); border-color:var(--text); }
+  #wMsg { min-height:18px; font-size:13px; color:var(--dim); margin-top:8px; }
     body::before { content:''; position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--bg); z-index:10; }
   #player { position:sticky; top:env(safe-area-inset-top); z-index:5; background:var(--bg); border-bottom:1px solid var(--line); }
   #player[hidden] { display:none; }
@@ -55,7 +66,7 @@
 </style>
 </head>
 <body>
-<header><div class="logo">B♭</div></header>
+<header><div class="logo">B♭</div><button class="pill" id="pill" hidden></button></header>
 
 <section id="player" hidden>
   <div id="ytbox"><div id="yt"></div></div>
@@ -77,6 +88,13 @@
 <div class="list" id="results"><div class="note">Search for a song, or pick an artist above.<br>Nothing plays until you tap a song.</div></div>
 <div class="list" id="queue" hidden><div class="note">Tap a song and similar jazz lines up here.</div></div>
 <div id="toast"></div>
+<div id="wifi"><div class="card">
+  <h3>Internet Wi-Fi</h3><p>The board gets internet from this network. Pick your iPhone's hotspot.</p>
+  <div id="wList"></div>
+  <div id="wForm" hidden><input id="wSsid" placeholder="Network name"><input id="wPass" type="password" placeholder="Password" autocomplete="off"></div>
+  <div id="wMsg"></div>
+  <div class="btns"><button id="wRescan">Rescan</button><button id="wClose">Close</button><button id="wJoin" class="go">Join</button></div>
+</div></div>
 
 <script>
 'use strict';
@@ -84,15 +102,36 @@
 const CLIENT = { clientName: 'WEB_REMIX', clientVersion: '1.20251201.01.00', hl: 'en', gl: 'US' };
 const SONGS_ONLY = 'EgWKAQIIAWoMEA4QChADEAQQCRAF';
 
+// Inside the iPhone app, the app fetches it. On the board's website, the page asks the B♭ app
+// on the hotspot iPhone (the board's gateway) over Wi-Fi; the app fetches it and sends it back.
+const BRIDGE = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.net;
+const PHONE_PORT = 8080;
+let phoneBase = new URLSearchParams(location.search).get('phone');
+if (phoneBase) phoneBase = 'http://' + phoneBase;
+let boardStatus = null;
+async function phone() {
+  if (phoneBase) return phoneBase;
+  if (!boardStatus) await refreshStatus();
+  const gw = (boardStatus && boardStatus.gw) || '172.20.10.1';
+  return `http://${gw}:${PHONE_PORT}`;
+}
 async function ytm(endpoint, payload) {
-  const url = `https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`;
   const body = JSON.stringify({ context: { client: CLIENT }, ...payload });
-  const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.net;
-  if (bridge) return JSON.parse(await bridge.postMessage({ url, body }));   // the iPhone app fetches it
-  const r = await fetch('/proxy?u=' + encodeURIComponent(url), { method: 'POST', body });  // desktop testing
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (BRIDGE) {
+    const url = `https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`;
+    return JSON.parse(await BRIDGE.postMessage({ url, body }));
+  }
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 15000);
+  let r;
+  try { r = await fetch(`${await phone()}/ytm/${endpoint}`, { method: 'POST', body, signal: ctl.signal, cache: 'no-store' }); }
+  catch { throw new Error("Can't reach the iPhone. Open the B♭ app on the hotspot iPhone and keep it open."); }
+  finally { clearTimeout(t); }
+  if (!r.ok) throw new Error(r.status === 502 ? 'The iPhone could not reach YouTube Music.' : 'HTTP ' + r.status);
   return r.json();
 }
+// Only YouTube Music audio tracks (album cover, no music video).
+const isAudioTrack = (item) => { const j = JSON.stringify(item); return !/MUSIC_VIDEO_TYPE_(?!ATV)/.test(j); };
 
 const runsText = (t) => ((t && t.runs) || []).map((r) => r.text).join('');
 const thumbOf = (th) => { const l = (th && th.thumbnails) || []; return l.length ? l[l.length - 1].url : ''; };
@@ -117,7 +156,7 @@ async function searchSongs(q) {
     for (const it of s.musicShelfRenderer?.contents || []) {
       const r = it.musicResponsiveListItemRenderer;
       const id = r?.playlistItemData?.videoId;
-      if (!id) continue;
+      if (!id || !isAudioTrack(r)) continue;
       const cols = r.flexColumns || [];
       const by = splitByline(runsText(cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text));
       out.push({ id, title: runsText(cols[0]?.musicResponsiveListItemFlexColumnRenderer?.text), ...by,
@@ -132,7 +171,7 @@ async function radio(id) {
   const d = await ytm('next', { videoId: id, playlistId: 'RDAMVM' + id, isAudioOnly: true });
   const tabs = d?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
   const items = tabs[0]?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents || [];
-  return items.map((x) => x.playlistPanelVideoRenderer).filter((r) => r && r.videoId).map((r) => {
+  return items.map((x) => x.playlistPanelVideoRenderer).filter((r) => r && r.videoId && isAudioTrack(r)).map((r) => {
     const by = splitByline(runsText(r.longBylineText));
     return { id: r.videoId, title: runsText(r.title), ...by, duration: runsText(r.lengthText) || by.duration, thumb: thumbOf(r.thumbnail) };
   }).filter((t) => !NOT_JAZZ.test(`${t.album} ${t.artist}`));
@@ -177,7 +216,7 @@ async function runSearch() {
     results = list;
     $('results').innerHTML = list.length ? list.map((t, i) => rowHtml(t, i, false)).join('') : '<div class="note">No songs found.</div>';
   } catch (e) {
-    if (seq === searchSeq) $('results').innerHTML = `<div class="note">Search failed (${esc(e.message || e)}). Check the internet connection.</div>`;
+    if (seq === searchSeq) $('results').innerHTML = `<div class="note">Search failed. ${esc(e.message || e)}</div>`;
   }
 }
 $('search').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
@@ -277,6 +316,71 @@ setInterval(() => {
   if (d) { $('seek').max = Math.floor(d); $('tDur').textContent = fmt(d); }
   $('seek').value = Math.floor(c); $('tCur').textContent = fmt(c);
 }, 500);
+
+// ---------- board: Wi-Fi setup; app: "Board" indicator ----------
+const pill = $('pill');
+window.bbBoard = () => { pill.hidden = false; pill.textContent = 'Board ✓'; clearTimeout(window.bbBoardT);
+  window.bbBoardT = setTimeout(() => { pill.textContent = 'Board'; }, 60000); };
+if (BRIDGE) { pill.hidden = false; pill.textContent = 'Board'; pill.title = 'Turns ✓ when the B♭ board uses this phone'; }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function getJson(url, ms = 4000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { return await (await fetch(url, { cache: 'no-store', signal: ctl.signal })).json(); } finally { clearTimeout(t); }
+}
+async function refreshStatus() {
+  try { boardStatus = await getJson('/api/status'); } catch { boardStatus = null; }
+  if (!boardStatus || typeof boardStatus.sta !== 'number') return null;   // not on the board
+  pill.hidden = false;
+  pill.textContent = boardStatus.connected ? `Wi-Fi: ${boardStatus.ssid}` : boardStatus.sta === 1 ? 'Wi-Fi: connecting…' : 'Wi-Fi: set up';
+  pill.classList.toggle('bad', !boardStatus.connected);
+  return boardStatus;
+}
+let chosen = null, scanToken = 0, joinTimer = 0;
+function renderNets(nets) {
+  if (!nets.length) { $('wList').innerHTML = '<p>No networks found. Tap Rescan.</p>'; return; }
+  $('wList').innerHTML = nets.map((n, i) => `<button data-i="${i}"><span>${esc(n.ssid || '(hidden)')}</span><span>${n.secured ? '🔒 ' : ''}${n.rssi} dBm</span></button>`).join('');
+  $('wList').querySelectorAll('button').forEach((b) => { b.onclick = () => pickNet(nets[+b.dataset.i]); });
+}
+// While the board scans, its radio leaves the hotspot channel for a few seconds: poll and retry.
+async function scanNets(start) {
+  const token = ++scanToken;
+  $('wList').innerHTML = '<p>Scanning…</p>';
+  if (start) { try { await getJson('/api/wifi/scan?start=1'); } catch {} }
+  for (let i = 0; i < 25 && token === scanToken; i++) {
+    await sleep(i === 0 ? 1200 : 1500);
+    try { const r = await getJson('/api/wifi/scan'); if (token !== scanToken) return; if (r.status !== 1) return renderNets(r.networks); } catch {}
+  }
+  if (token === scanToken) $('wList').innerHTML = '<p>Scan is taking too long. Tap Rescan.</p>';
+}
+function pickNet(n) {
+  chosen = n; $('wSsid').value = n.ssid; $('wPass').value = '';
+  $('wPass').hidden = !(n.secured && !n.known); $('wForm').hidden = false; $('wMsg').textContent = '';
+}
+async function joinNet() {
+  if (!$('wSsid').value) return;
+  const body = new URLSearchParams({ ssid: $('wSsid').value, pass: $('wPass').value });
+  $('wMsg').textContent = 'Joining… this Wi-Fi may drop for a few seconds; reconnect to it if so.';
+  try { await fetch('/api/wifi/join', { method: 'POST', body, cache: 'no-store' }); } catch {}
+  clearInterval(joinTimer);
+  joinTimer = setInterval(async () => {
+    const st = await refreshStatus();
+    if (st && st.connected) { clearInterval(joinTimer); $('wMsg').textContent = `Connected to ${st.ssid}.`; setTimeout(() => $('wifi').classList.remove('open'), 1200); }
+    else if (st && st.sta === 3) { clearInterval(joinTimer); $('wMsg').textContent = 'Could not connect. Check the password and try again.'; }
+  }, 2000);
+}
+function openWifi() {
+  $('wifi').classList.add('open'); $('wForm').hidden = true; $('wList').innerHTML = '<p>Loading…</p>';
+  getJson('/api/wifi/scan').then((r) => (r.status === 2 && r.networks.length ? renderNets(r.networks) : scanNets(true))).catch(() => scanNets(true));
+}
+if (!BRIDGE) {
+  pill.onclick = openWifi;
+  $('wClose').onclick = () => $('wifi').classList.remove('open');
+  $('wRescan').onclick = () => scanNets(true);
+  $('wJoin').onclick = joinNet;
+  $('wSsid').addEventListener('input', () => { $('wPass').hidden = false; });
+  refreshStatus().then((st) => { if (st) { if (!st.connected && st.sta !== 1) openWifi(); setInterval(refreshStatus, 10000); } });
+}
 </script>
 </body>
 </html>
