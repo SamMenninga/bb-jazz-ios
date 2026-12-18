@@ -190,8 +190,11 @@ final class PhoneServer {
         }
         if request.method == "GET", request.path.hasPrefix("/api/ytm/stream") {
             stats.requests += 1
-            let query = String(request.path.dropFirst("/api/ytm/stream?id=".count))
-            let videoId = URLComponents(string: "/?\(query)")?.queryItems?.first(where: { $0.name == "id" })?.value ?? query
+            let videoId = URLComponents(string: "/?\(request.query)")?.queryItems?.first(where: { $0.name == "id" })?.value ?? ""
+            guard !videoId.isEmpty else {
+                send(connection, status: "400 Bad Request", body: Data("{\"error\":\"missing id\"}".utf8))
+                return
+            }
             self.note("streaming: \(videoId)")
             streamAudio(connection: connection, videoId: videoId)
             return
@@ -227,9 +230,8 @@ final class PhoneServer {
                         sent = true
                         let head = "HTTP/1.1 200 OK\r\n" +
                             "Content-Type: audio/mpeg\r\n" +
-                            "Content-Length: -1\r\n" +
                             "Cache-Control: no-store\r\n" +
-                            "Connection: keep-alive\r\n\r\n"
+                            "Connection: close\r\n\r\n"
                         self.stats.sent += head.utf8.count
                         connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
                     }
@@ -276,6 +278,7 @@ final class PhoneServer {
     struct Request {
         let method: String
         let path: String
+        let query: String
         let body: Data
 
         init?(_ data: Data) {
@@ -294,7 +297,10 @@ final class PhoneServer {
             let bodyStart = end.upperBound
             guard data.count - bodyStart >= length else { return nil }
             method = String(parts[0])
-            path = String(parts[1].split(separator: "?").first ?? "")
+            let pathStr = String(parts[1])
+            let pathParts = pathStr.split(separator: "?", maxSplits: 1)
+            path = String(pathParts[0])
+            query = pathParts.count > 1 ? String(pathParts[1]) : ""
             body = data.subdata(in: bodyStart..<(bodyStart + length))
         }
     }
