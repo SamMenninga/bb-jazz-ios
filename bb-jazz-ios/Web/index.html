@@ -21,7 +21,7 @@
 </style>
 </head>
 <body>
-  <div class="logo">B♭</div>
+  <div class="logo">B♭ <span id="ver" style="color:#555; font-size:13px; font-weight:400;"></span></div>
   <div class="state down" id="state"><span class="dot"></span><span id="stateText">Starting…</span></div>
   <dl>
     <dt>Address</dt><dd id="addr">–</dd>
@@ -42,6 +42,7 @@ const size = (n) => {
 };
 // The app calls this every second.
 window.bbStats = (s) => {
+  $('ver').textContent = s.version ? ('v' + s.version) : '';
   $('state').className = 'state ' + (s.up ? 'up' : 'down');
   $('stateText').textContent = s.up ? 'Running' : 'Stopped';
   $('addr').textContent = s.address || '–';
