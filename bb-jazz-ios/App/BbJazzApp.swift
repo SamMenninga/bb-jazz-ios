@@ -3,7 +3,7 @@ import SwiftUI
 import WebKit
 
 // Bump this with every code change so the phone's own screen proves a reload actually took.
-let appBuildVersion = "5"
+let appBuildVersion = "6"
 
 // B♭ for iPhone: the YouTube Music source for the B♭ board.
 // The board's website asks this phone (over the hotspot) for YouTube Music search and up-next
@@ -256,7 +256,29 @@ final class PhoneServer {
 
     private func streamAudio(connection: NWConnection, videoId: String, backend: String) {
         var sent = false
+        var pendingSends = 0
+        var finished = false
+        var finishError: String?
         let contentType = backend.isEmpty ? "audio/mpeg" : "audio/mp4"
+
+        // Only closes the connection once every chunk's send has actually finished flushing
+        // AND no more data is coming — cancelling any earlier can truncate a large file that's
+        // still being written out, which is what produced the "could not be decoded" errors.
+        func maybeFinish() {
+            guard finished, pendingSends == 0 else { return }
+            if !sent {
+                let head = "HTTP/1.1 503 Service Unavailable\r\n" +
+                    "Content-Type: application/json\r\n" +
+                    "Content-Length: 32\r\n" +
+                    "Connection: close\r\n\r\n"
+                let body = Data("{\"error\":\"audio not available\"}".utf8)
+                connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+            } else {
+                connection.send(content: nil, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+            }
+            if let finishError { self.note("stream error: \(finishError)") }
+        }
+
         let onChunk: @Sendable (Data) -> Void = { [weak self] chunk in
             guard let self else { return }
             self.queue.async {
@@ -270,25 +292,22 @@ final class PhoneServer {
                     connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
                 }
                 self.stats.sent += chunk.count
-                connection.send(content: chunk, completion: .contentProcessed { _ in })
+                pendingSends += 1
+                connection.send(content: chunk, completion: .contentProcessed { [weak self] _ in
+                    guard let self else { return }
+                    self.queue.async {
+                        pendingSends -= 1
+                        maybeFinish()
+                    }
+                })
             }
         }
         let onDone: @Sendable (String?) -> Void = { [weak self] error in
             guard let self else { return }
             self.queue.async {
-                if !sent {
-                    let head = "HTTP/1.1 503 Service Unavailable\r\n" +
-                        "Content-Type: application/json\r\n" +
-                        "Content-Length: 32\r\n" +
-                        "Connection: close\r\n\r\n"
-                    let body = Data("{\"error\":\"audio not available\"}".utf8)
-                    connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
-                } else {
-                    connection.cancel()
-                }
-                if let error {
-                    self.note("stream error: \(error)")
-                }
+                finished = true
+                finishError = error
+                maybeFinish()
             }
         }
         if backend.isEmpty {
