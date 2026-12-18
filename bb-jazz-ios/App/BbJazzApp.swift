@@ -2,6 +2,9 @@ import Network
 import SwiftUI
 import WebKit
 
+// Bump this with every code change so the phone's own screen proves a reload actually took.
+let appBuildVersion = "4"
+
 // B♭ for iPhone: the YouTube Music source for the B♭ board.
 // The board's website asks this phone (over the hotspot) for YouTube Music search and up-next
 // results on port 8080; the app fetches them and sends them back. The screen (Web/index.html)
@@ -378,6 +381,7 @@ struct StatusView: UIViewRepresentable {
             let s = PhoneServer.shared.snapshot()
             let info: [String: Any] = [
                 "up": s.up,
+                "version": appBuildVersion,
                 "address": phoneAddress().map { "\($0):\(PhoneServer.port)" } ?? "",
                 "requests": s.requests,
                 "sent": s.sent,
